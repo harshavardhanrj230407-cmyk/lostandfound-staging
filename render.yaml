@@ -1,0 +1,96 @@
+# Render Blueprint for FindIt Staging / Production (Docker backend + Redis + Postgres note)
+# IMPORTANT:
+# - Never commit real secrets here. All `sync: false` env vars must be entered in the Render dashboard.
+# - Verify your managed PostgreSQL plan supports BOTH PostGIS and pgvector before creating the DB.
+#   If your Render Postgres tier does not include pgvector/PostGIS, use a managed Postgres provider
+#   that supports both (e.g. Supabase or Neon) and paste its connection string into FINDIT_DATABASE_URL.
+
+services:
+  - type: web
+    name: findit-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /ready
+    autoDeploy: false
+    envVars:
+      - key: FINDIT_ENV
+        value: production
+      - key: FINDIT_ALLOW_EPHEMERAL_DEV_SECRETS
+        value: "false"
+      - key: FINDIT_EXPOSE_DEBUG_TOKENS
+        value: "false"
+      - key: FINDIT_COOKIE_SECURE
+        value: "true"
+      - key: FINDIT_LLM_PROVIDER
+        value: none
+      - key: FINDIT_EMBEDDING_BACKEND
+        value: deterministic
+      - key: FINDIT_REQUIRE_ADMIN_APPROVAL
+        value: "true"
+      - key: FINDIT_STORAGE_BACKEND
+        value: s3
+      - key: FINDIT_EMAIL_PROVIDER
+        value: smtp
+      - key: FINDIT_SMTP_STARTTLS
+        value: "true"
+      - key: FINDIT_SMS_PROVIDER
+        value: none
+      - key: FINDIT_CLAMAV_REQUIRED
+        value: "true"
+      - key: FINDIT_ALLOW_STAGING_WITHOUT_CLAMAV
+        value: "false"
+      - key: FINDIT_FRONTEND_ORIGIN
+        sync: false
+      - key: FINDIT_API_BASE_URL
+        sync: false
+      - key: FINDIT_CORS_ORIGINS
+        sync: false
+      - key: FINDIT_COOKIE_DOMAIN
+        sync: false
+      - key: FINDIT_TRUSTED_PROXIES
+        sync: false
+      - key: FINDIT_DATABASE_URL
+        sync: false
+      - key: FINDIT_REDIS_URL
+        sync: false
+      - key: FINDIT_CELERY_BROKER_URL
+        sync: false
+      - key: FINDIT_CELERY_RESULT_BACKEND
+        sync: false
+      - key: FINDIT_JWT_SECRET
+        sync: false
+      - key: FINDIT_CSRF_SECRET
+        sync: false
+      - key: FINDIT_PII_HMAC_KEY
+        sync: false
+      - key: FINDIT_KMS_MASTER_KEY_B64
+        sync: false
+      - key: FINDIT_MEDIA_SIGNING_SECRET
+        sync: false
+      - key: FINDIT_HANDOVER_PEPPER
+        sync: false
+      - key: FINDIT_S3_BUCKET
+        sync: false
+      - key: FINDIT_S3_ENDPOINT_URL
+        sync: false
+      - key: FINDIT_S3_REGION
+        sync: false
+      - key: FINDIT_S3_ACCESS_KEY_ID
+        sync: false
+      - key: FINDIT_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: FINDIT_SMTP_HOST
+        sync: false
+      - key: FINDIT_SMTP_PORT
+        value: "587"
+      - key: FINDIT_SMTP_USERNAME
+        sync: false
+      - key: FINDIT_SMTP_PASSWORD
+        sync: false
+      - key: FINDIT_EMAIL_FROM
+        sync: false
+      - key: FINDIT_CAPTCHA_PROVIDER
+        value: turnstile
+      - key: FINDIT_CAPTCHA_SECRET
+        sync: false

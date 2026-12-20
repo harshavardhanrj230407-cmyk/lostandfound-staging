@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.dev_runtime_keys.json
+*.db
+private_uploads/
+venv/
+.venv/
+.env
+.env.*
+tests/
+*.log

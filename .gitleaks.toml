@@ -1,0 +1,18 @@
+title = "FindIt Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic @example.test seed data, dev placeholders, and test fixtures"
+paths = [
+  '''\.env\.example$''',
+  '''backend/tests/.*''',
+  '''frontend/e2e/.*''',
+]
+regexes = [
+  '''replace-with-[a-z0-9\-]+''',
+  '''dev-(?:seed|captcha)-token''',
+  '''FindItDemo!2026''',
+  '''JBSWY3DPEHPK3PXP''',
+]

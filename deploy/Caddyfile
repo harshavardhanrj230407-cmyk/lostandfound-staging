@@ -1,0 +1,23 @@
+# Single-domain HTTPS reverse proxy for FindIt (keeps SameSite=strict cookies on one site).
+# Set FINDIT_DOMAIN in the environment before starting Caddy.
+
+{$FINDIT_DOMAIN} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@api path /api/* /health /ready
+	handle @api {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

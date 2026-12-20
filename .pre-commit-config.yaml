@@ -1,0 +1,22 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint
+        entry: python -m ruff check backend
+        language: system
+        pass_filenames: false
+      - id: ruff-format
+        name: Ruff format
+        entry: python -m ruff format --check backend
+        language: system
+        pass_filenames: false
+      - id: mypy
+        name: Mypy backend
+        entry: python -m mypy backend/app
+        language: system
+        pass_filenames: false
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks

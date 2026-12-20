@@ -1,0 +1,32 @@
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["backend"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "BLE", "UP", "RUF"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency declarations and these dependency factories are stable
+# descriptors constructed once when the route table is registered.
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.File",
+  "app.api.dependencies.require_roles",
+  "app.api.dependencies.enforce_user_rate_limit",
+  "app.api.dependencies.enforce_rate_limit",
+]
+
+[tool.ruff.format]
+line-ending = "lf"
+indent-style = "space"
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "backend"
+files = ["backend/app"]
+check_untyped_defs = true
+warn_unused_configs = true
+ignore_missing_imports = true
+explicit_package_bases = true

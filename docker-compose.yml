@@ -1,0 +1,205 @@
+services:
+  db:
+    build:
+      context: ./db
+    environment:
+      POSTGRES_DB: findit
+      POSTGRES_USER: findit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U findit -d findit"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # Local integration only: MinIO community repositories were archived in 2026.
+  # For production, use a maintained S3-compatible service (AWS S3, Cloudflare R2, Backblaze B2, SeaweedFS, or Garage).
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-02-07T23-21-09Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  minio-init:
+    image: quay.io/minio/mc:RELEASE.2025-02-08T19-14-21Z
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
+      mc mb --ignore-existing local/findit-private;
+      mc anonymous set none local/findit-private
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    restart: "no"
+
+  clamav:
+    image: clamav/clamav:1.4.3
+    healthcheck:
+      test: ["CMD-SHELL", "echo PING | nc -w 2 127.0.0.1 3310 | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      FINDIT_ENV: ${FINDIT_ENV:-development}
+      FINDIT_ALLOW_EPHEMERAL_DEV_SECRETS: ${FINDIT_ALLOW_EPHEMERAL_DEV_SECRETS:-false}
+      FINDIT_COOKIE_SECURE: ${FINDIT_COOKIE_SECURE:-false}
+      FINDIT_DATABASE_URL: postgresql://findit:${POSTGRES_PASSWORD}@db:5432/findit
+      FINDIT_REDIS_URL: redis://redis:6379/0
+      FINDIT_CELERY_BROKER_URL: redis://redis:6379/1
+      FINDIT_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      FINDIT_FRONTEND_ORIGIN: ${FINDIT_FRONTEND_ORIGIN:-http://localhost:3000}
+      FINDIT_CORS_ORIGINS: ${FINDIT_CORS_ORIGINS:-http://localhost:3000}
+      FINDIT_API_BASE_URL: ${FINDIT_API_BASE_URL:-http://localhost:8000}
+      FINDIT_JWT_SECRET: ${FINDIT_JWT_SECRET:?Set cryptographic keys in .env}
+      FINDIT_CSRF_SECRET: ${FINDIT_CSRF_SECRET:?Set cryptographic keys in .env}
+      FINDIT_PII_HMAC_KEY: ${FINDIT_PII_HMAC_KEY:?Set cryptographic keys in .env}
+      FINDIT_KMS_MASTER_KEY_B64: ${FINDIT_KMS_MASTER_KEY_B64:?Set cryptographic keys in .env}
+      FINDIT_MEDIA_SIGNING_SECRET: ${FINDIT_MEDIA_SIGNING_SECRET:?Set cryptographic keys in .env}
+      FINDIT_HANDOVER_PEPPER: ${FINDIT_HANDOVER_PEPPER:?Set cryptographic keys in .env}
+      FINDIT_CAPTCHA_PROVIDER: ${FINDIT_CAPTCHA_PROVIDER:-turnstile}
+      FINDIT_CAPTCHA_SECRET: ${FINDIT_CAPTCHA_SECRET:?Set CAPTCHA secret in .env}
+      FINDIT_CLAMAV_HOST: clamav
+      FINDIT_CLAMAV_REQUIRED: "true"
+      FINDIT_STORAGE_BACKEND: s3
+      FINDIT_LOCAL_STORAGE_DIR: /app/private_uploads
+      FINDIT_S3_BUCKET: findit-private
+      FINDIT_S3_ENDPOINT_URL: http://minio:9000
+      FINDIT_S3_REGION: us-east-1
+      FINDIT_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      FINDIT_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      FINDIT_EMAIL_PROVIDER: ${FINDIT_EMAIL_PROVIDER:-dev}
+      FINDIT_EMAIL_FROM: ${FINDIT_EMAIL_FROM:-no-reply@example.com}
+      FINDIT_SMTP_HOST: ${FINDIT_SMTP_HOST:-}
+      FINDIT_SMTP_PORT: ${FINDIT_SMTP_PORT:-587}
+      FINDIT_SMTP_USERNAME: ${FINDIT_SMTP_USERNAME:-}
+      FINDIT_SMTP_PASSWORD: ${FINDIT_SMTP_PASSWORD:-}
+      FINDIT_SMTP_STARTTLS: ${FINDIT_SMTP_STARTTLS:-true}
+      FINDIT_MATCH_THRESHOLD: ${FINDIT_MATCH_THRESHOLD:-0.70}
+      FINDIT_MATCH_RADIUS_KM: ${FINDIT_MATCH_RADIUS_KM:-10}
+      FINDIT_LLM_PROVIDER: ${FINDIT_LLM_PROVIDER:-none}
+      FINDIT_RETENTION_DAYS: ${FINDIT_RETENTION_DAYS:-90}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO"]
+    environment:
+      FINDIT_ENV: ${FINDIT_ENV:-development}
+      FINDIT_ALLOW_EPHEMERAL_DEV_SECRETS: ${FINDIT_ALLOW_EPHEMERAL_DEV_SECRETS:-false}
+      FINDIT_COOKIE_SECURE: ${FINDIT_COOKIE_SECURE:-false}
+      FINDIT_DATABASE_URL: postgresql://findit:${POSTGRES_PASSWORD}@db:5432/findit
+      FINDIT_REDIS_URL: redis://redis:6379/0
+      FINDIT_CELERY_BROKER_URL: redis://redis:6379/1
+      FINDIT_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      FINDIT_JWT_SECRET: ${FINDIT_JWT_SECRET:?Set cryptographic keys in .env}
+      FINDIT_CSRF_SECRET: ${FINDIT_CSRF_SECRET:?Set cryptographic keys in .env}
+      FINDIT_PII_HMAC_KEY: ${FINDIT_PII_HMAC_KEY:?Set cryptographic keys in .env}
+      FINDIT_KMS_MASTER_KEY_B64: ${FINDIT_KMS_MASTER_KEY_B64:?Set cryptographic keys in .env}
+      FINDIT_MEDIA_SIGNING_SECRET: ${FINDIT_MEDIA_SIGNING_SECRET:?Set cryptographic keys in .env}
+      FINDIT_HANDOVER_PEPPER: ${FINDIT_HANDOVER_PEPPER:?Set cryptographic keys in .env}
+      FINDIT_CAPTCHA_PROVIDER: ${FINDIT_CAPTCHA_PROVIDER:-turnstile}
+      FINDIT_CAPTCHA_SECRET: ${FINDIT_CAPTCHA_SECRET:?Set CAPTCHA secret in .env}
+      FINDIT_STORAGE_BACKEND: s3
+      FINDIT_S3_BUCKET: findit-private
+      FINDIT_S3_ENDPOINT_URL: http://minio:9000
+      FINDIT_S3_REGION: us-east-1
+      FINDIT_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      FINDIT_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      FINDIT_EMAIL_PROVIDER: ${FINDIT_EMAIL_PROVIDER:-dev}
+      FINDIT_EMAIL_FROM: ${FINDIT_EMAIL_FROM:-no-reply@example.com}
+      FINDIT_SMTP_HOST: ${FINDIT_SMTP_HOST:-}
+      FINDIT_SMTP_PORT: ${FINDIT_SMTP_PORT:-587}
+      FINDIT_SMTP_USERNAME: ${FINDIT_SMTP_USERNAME:-}
+      FINDIT_SMTP_PASSWORD: ${FINDIT_SMTP_PASSWORD:-}
+      FINDIT_SMTP_STARTTLS: ${FINDIT_SMTP_STARTTLS:-true}
+      FINDIT_CLAMAV_HOST: clamav
+      FINDIT_CLAMAV_REQUIRED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  beat:
+    build:
+      context: ./backend
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=INFO"]
+    environment:
+      FINDIT_ENV: ${FINDIT_ENV:-development}
+      FINDIT_CELERY_BROKER_URL: redis://redis:6379/1
+      FINDIT_CELERY_RESULT_BACKEND: redis://redis:6379/2
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    environment:
+      NODE_ENV: production
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
